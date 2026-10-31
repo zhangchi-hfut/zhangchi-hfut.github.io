@@ -1,66 +1,110 @@
 (() => {
   "use strict";
 
-  function enhancePublications() {
-    const publications = Array.from(document.querySelectorAll(".publication"));
-    const filterButtons = Array.from(document.querySelectorAll("[data-filter]"));
-    const searchInput = document.getElementById("publication-search");
-    const status = document.getElementById("publication-status");
-    const emptyState = document.getElementById("publication-empty");
+  const views = {
+    all: () => true,
+    lead: (publication) => publication.dataset.role !== "coauthor",
+    journal: (publication) => publication.dataset.type === "journal",
+    conference: (publication) => publication.dataset.type === "conference",
+  };
 
-    if (!publications.length || !filterButtons.length) return;
+  function normalize(text) {
+    return text.replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function keepAuthorNamesTogether() {
+    document.querySelectorAll(".pub__authors").forEach((line) => {
+      const names = [];
+      let current = document.createElement("span");
+
+      function closeName() {
+        if (current.childNodes.length) names.push(current);
+        current = document.createElement("span");
+      }
+
+      Array.from(line.childNodes).forEach((node) => {
+        if (node.nodeType !== Node.TEXT_NODE) {
+          current.append(node);
+          return;
+        }
+        node.textContent.split(/,\s*/).forEach((piece, index) => {
+          if (index > 0) closeName();
+          if (piece.trim()) current.append(piece);
+        });
+      });
+      closeName();
+
+      line.replaceChildren(
+        ...names.flatMap((name, index) => {
+          name.className = "nowrap";
+          return index ? [", ", name] : [name];
+        }),
+      );
+    });
+  }
+
+  function enhancePublications() {
+    const section = document.getElementById("publications");
+    if (!section) return;
+
+    const publications = Array.from(section.querySelectorAll(".pub"));
+    const years = Array.from(section.querySelectorAll(".year"));
+    const viewButtons = Array.from(section.querySelectorAll("[data-view]"));
+    const searchInput = document.getElementById("pub-search");
+    const status = document.getElementById("pub-status");
+    const emptyState = document.getElementById("pub-empty");
+    const resetButton = document.getElementById("pub-reset");
+
+    if (!publications.length || !viewButtons.length) return;
 
     const searchText = new Map(
-      publications.map((publication) => [
-        publication,
-        publication.textContent.replace(/\s+/g, " ").toLowerCase(),
-      ]),
+      publications.map((publication) => [publication, normalize(publication.textContent)]),
     );
-    let activeFilter = "all";
+    let activeView = "all";
+    let statusTimer = 0;
 
-    filterButtons.forEach((button) => {
-      const count = button.querySelector(".filter-count");
-      if (count) {
-        count.textContent = String(
-          publications.filter(
-            (publication) =>
-              button.dataset.filter === "all" ||
-              publication.dataset.type === button.dataset.filter,
-          ).length,
-        );
-      }
+    viewButtons.forEach((button) => {
+      const count = button.querySelector(".views__count");
+      const matches = views[button.dataset.view];
+      if (count && matches) count.textContent = String(publications.filter(matches).length);
     });
 
-    function updateResults() {
-      const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+    function announce(visibleCount) {
+      if (!status) return;
+      window.clearTimeout(statusTimer);
+      statusTimer = window.setTimeout(() => {
+        status.textContent = `${visibleCount} of ${publications.length} publications shown.`;
+      }, 400);
+    }
+
+    function updateResults({ silent = false } = {}) {
+      const query = searchInput ? normalize(searchInput.value) : "";
+      const matchesView = views[activeView];
       let visibleCount = 0;
 
       publications.forEach((publication) => {
-        const matchesType =
-          activeFilter === "all" || publication.dataset.type === activeFilter;
-        const matchesSearch = searchText.get(publication).includes(query);
-        publication.hidden = !(matchesType && matchesSearch);
-        if (!publication.hidden) visibleCount += 1;
+        const visible = matchesView(publication) && (!query || searchText.get(publication).includes(query));
+        publication.hidden = !visible;
+        if (visible) visibleCount += 1;
       });
 
-      filterButtons.forEach((button) => {
-        button.setAttribute(
-          "aria-pressed",
-          String(button.dataset.filter === activeFilter),
-        );
+      years.forEach((year) => {
+        year.hidden = !year.querySelector(".pub:not([hidden])");
+      });
+
+      viewButtons.forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.view === activeView));
       });
 
       if (emptyState) emptyState.hidden = visibleCount !== 0;
-      if (status) {
-        status.textContent = `${visibleCount} publication${visibleCount === 1 ? "" : "s"} shown.`;
-      }
+      if (!silent) announce(visibleCount);
     }
 
-    filterButtons.forEach((button) => {
+    viewButtons.forEach((button) => {
       button.addEventListener("click", () => {
-        const nextFilter = button.dataset.filter;
-        if (!["all", "journal", "conference"].includes(nextFilter)) return;
-        activeFilter = nextFilter;
+        const nextView = button.dataset.view;
+        if (!views[nextView] || nextView === activeView) return;
+        activeView = nextView;
         updateResults();
       });
     });
@@ -76,90 +120,20 @@
       });
     }
 
-    updateResults();
-  }
-
-  function enhanceNavigation() {
-    const links = Array.from(document.querySelectorAll(".nav-link[href^='#']"));
-    const sections = links
-      .map((link) => document.getElementById(link.getAttribute("href").slice(1)))
-      .filter(Boolean);
-
-    if (!sections.length) return;
-
-    function setCurrentSection(sectionId) {
-      links.forEach((link) => {
-        if (link.getAttribute("href") === `#${sectionId}`) {
-          link.setAttribute("aria-current", "location");
-        } else {
-          link.removeAttribute("aria-current");
-        }
+    if (resetButton) {
+      resetButton.addEventListener("click", () => {
+        if (searchInput) searchInput.value = "";
+        updateResults();
+        if (searchInput) searchInput.focus({ preventScroll: true });
       });
     }
 
-    function updateFromHash() {
-      const section = sections.find((item) => `#${item.id}` === window.location.hash);
-      if (section) setCurrentSection(section.id);
-    }
-
-    setCurrentSection(sections[0].id);
-    updateFromHash();
-    window.addEventListener("hashchange", updateFromHash);
-
-    if (!("IntersectionObserver" in window)) return;
-
-    const visibleSections = new Set();
-    let observer = null;
-    let observedHeight = 0;
-
-    function observeSections() {
-      const viewportHeight = window.innerHeight;
-      if (observer && observedHeight === viewportHeight) return;
-      observedHeight = viewportHeight;
-      if (observer) observer.disconnect();
-      visibleSections.clear();
-
-      observer = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              visibleSections.add(entry.target);
-            } else {
-              visibleSections.delete(entry.target);
-            }
-          });
-
-          if (!visibleSections.size) return;
-
-          const readingLine = window.innerHeight * 0.25;
-          const candidates = Array.from(visibleSections);
-          const currentSection = candidates.find((section) => {
-            const bounds = section.getBoundingClientRect();
-            return bounds.top <= readingLine && bounds.bottom >= readingLine;
-          }) || candidates.sort(
-            (first, second) =>
-              Math.abs(first.getBoundingClientRect().top - readingLine) -
-              Math.abs(second.getBoundingClientRect().top - readingLine),
-          )[0];
-          setCurrentSection(currentSection.id);
-        },
-        {
-          rootMargin: `-${Math.round(viewportHeight * 0.15)}px 0px -${Math.round(viewportHeight * 0.6)}px 0px`,
-          threshold: [0, 0.15, 0.35, 0.6, 1],
-        },
-      );
-
-      sections.forEach((section) => observer.observe(section));
-    }
-
-    observeSections();
-    window.addEventListener("resize", observeSections);
-    window.addEventListener("orientationchange", observeSections);
+    updateResults({ silent: true });
   }
 
   function initialize() {
+    keepAuthorNamesTogether();
     enhancePublications();
-    enhanceNavigation();
     document.documentElement.classList.add("is-enhanced");
   }
 

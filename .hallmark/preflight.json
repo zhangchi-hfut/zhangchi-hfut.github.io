@@ -1,0 +1,10 @@
+{
+  "date": "2026-10-31",
+  "framework": "vanilla HTML (GitHub Pages, Jekyll defaults)",
+  "fonts_before": "Georgia + Segoe UI system stacks (src/css/main.css)",
+  "palette_before": "hex green accent #28654e on #f8f9f6 (src/css/main.css :root)",
+  "motion": "none — no motion library",
+  "spacing": "raw px values, no scale",
+  "preserved": ["content and copy", "section order", "publication filter and search behaviour", "paper PDF paths"],
+  "introduced": ["src/css/tokens.css (OKLCH palette, 4-pt scale, type scale)", "self-hosted Newsreader + IBM Plex Sans", "Long Document macrostructure"]
+}
